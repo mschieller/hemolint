@@ -18,18 +18,24 @@ pub struct Unread {
 /// A Dockerfile that's ready for the rules.
 pub struct Prepared {
     dockerfile: Dockerfile
-    /// To check before `finish`.
-    pub scripts: Vec<ShellScript>
+    shells: Shells
+    /// To check before `finish`. Those of `ONBUILD` come after the others.
+    pub scripts: Vec<RunScript>
 }
 
 /// `scripts` has what `script_in` read from each instruction.
 pub fn prepare(move tree: Vec<dockerfile.Positioned>, move scripts: Vec<Script>) -> Prepared {
     let d = Dockerfile.new(move tree, move scripts)
-    let to_check = scripts_of(d)
-    Prepared { dockerfile: d, scripts: to_check }
+    let shells = Shells { commands: [], scopes: Scopes {} }
+    let to_check = scripts_in(d.steps, mut shells)
+    to_check.append_move(scripts_in(d.triggers, mut shells))
+    Prepared { dockerfile: d, shells, scripts: to_check }
 }
 
-/// What the rules find in a Dockerfile, given what `ShellScript.check` found in its scripts.
+/// What to report about one of `scripts`.
+pub fn Prepared.check(p: Prepared, at: u64) -> Option<Finding> { p.shells.script(p.scripts[at]).check() }
+
+/// What the rules find in a Dockerfile, given what `Prepared.check` found in each script.
 pub fn finish(file: Prepared, in_scripts: [Option<Finding>], settings: Settings) -> Outcome {
     apply(file.dockerfile, settings, [f.clone() for found in in_scripts if found is .Some(f)])
 }

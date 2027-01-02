@@ -51,11 +51,11 @@ pub fn from_yaml(bytes: [u8]) -> Result<Partial, str> {
     }
 }
 
-/// A mapping whose keys that aren't text are left out. Known keys with null for a value
-/// are too, because that's the same as not setting them.
+/// A mapping whose keys that aren't text are left out. It names its values by their place in the
+/// file, because thousands of keys can have the same one. Null is the same as not setting a key.
 priv struct Section {
     names: Vec<str>
-    values: Vec<Value>
+    values: Vec<yaml.NodeId>
 }
 
 priv fn section_of(doc: yaml.Doc, value: Value, expected: str) -> Result<Section, str> {
@@ -64,10 +64,8 @@ priv fn section_of(doc: yaml.Doc, value: Value, expected: str) -> Result<Section
         .Map(entries) => {
             for entry in entries {
                 if value_at(doc, entry.0)? is .Text(name) {
-                    let inside = value_at(doc, entry.1)?
-                    if inside is .Null { continue }
                     out.names.push(name.clone())
-                    out.values.push(move inside)
+                    out.values.push(entry.1)
                 }
             }
             .Ok(out)
@@ -76,11 +74,12 @@ priv fn section_of(doc: yaml.Doc, value: Value, expected: str) -> Result<Section
     }
 }
 
-priv fn Section.get(s: Section, name: str) -> Option<Value> {
-    match s.names.find_index({ n => n == name }) {
-        .Some(i) => .Some(s.values[i].clone())
-        .None => .None
+priv fn Section.get(s: Section, doc: yaml.Doc, name: str) -> Result<Option<Value>, str> {
+    let value: Value = match s.names.find_index({ n => n == name }) {
+        .Some(i) => value_at(doc, s.values[i])?
+        .None => .Null
     }
+    .Ok(if value is .Null { .None } else { .Some(value) })
 }
 
 priv fn from_document(doc: yaml.Doc) -> Result<Partial, str> {
@@ -90,15 +89,15 @@ priv fn from_document(doc: yaml.Doc) -> Result<Partial, str> {
     }
     let file = section_of(doc, root, "a mapping")?
     let p = Partial {
-        no_fail: file.switch("no-fail")?,
-        no_color: file.switch("no-color")?,
-        verbose: file.switch("verbose")?,
+        no_fail: file.switch(doc, "no-fail")?,
+        no_color: file.switch(doc, "no-color")?,
+        verbose: file.switch(doc, "verbose")?,
     }
     let formats: Vec<report.Format> = []
     for name in file.texts(doc, "formats")? { formats.push(format_of(name)?) }
-    if file.get("format") is .Some(value) { formats.push(format_of(text_of(value, "output format")?)?) }
+    if file.get(doc, "format")? is .Some(value) { formats.push(format_of(text_of(value, "output format")?)?) }
     p.formats = formats
-    if file.get("override") is .Some(value) {
+    if file.get(doc, "override")? is .Some(value) {
         let overrides = section_of(doc, value, "OverrideConfig")?
         p.error_rules = overrides.texts(doc, "error")?
         p.warning_rules = overrides.texts(doc, "warning")?
@@ -107,7 +106,7 @@ priv fn from_document(doc: yaml.Doc) -> Result<Partial, str> {
     }
     p.ignore_rules = file.texts(doc, "ignored")?
     p.allowed_registries = sorted(file.texts(doc, "trustedRegistries")?)
-    match file.get("label-schema") {
+    match file.get(doc, "label-schema")? {
         .Some(.Map(entries)) => {
             let labels: Vec<rules.Label> = []
             for entry in entries {
@@ -122,9 +121,9 @@ priv fn from_document(doc: yaml.Doc) -> Result<Partial, str> {
         .Some(other) => return .Err("expected !!map instead of ${other.type_name()}")
         .None => ()
     }
-    p.strict_labels = file.switch("strict-labels")?
-    p.disable_ignore_pragma = file.switch("disable-ignore-pragma")?
-    if file.get("failure-threshold") is .Some(value) {
+    p.strict_labels = file.switch(doc, "strict-labels")?
+    p.disable_ignore_pragma = file.switch(doc, "disable-ignore-pragma")?
+    if file.get(doc, "failure-threshold")? is .Some(value) {
         match severity_of(text_of(value, "severity")?) {
             .Some(severity) => p.failure_threshold = .Some(severity)
             .None => return .Err("expected severity instead of !!str")
@@ -138,8 +137,8 @@ priv fn text_of(value: Value, expected: str) -> Result<str, str> {
     .Err("expected $expected instead of ${value.type_name()}")
 }
 
-priv fn Section.switch(s: Section, name: str) -> Result<Option<bool>, str> {
-    match s.get(name) {
+priv fn Section.switch(s: Section, doc: yaml.Doc, name: str) -> Result<Option<bool>, str> {
+    match s.get(doc, name)? {
         .Some(.Bool(on)) => .Ok(.Some(on))
         .Some(other) => .Err("expected !!bool instead of ${other.type_name()}")
         .None => .Ok(.None)
@@ -148,7 +147,7 @@ priv fn Section.switch(s: Section, name: str) -> Result<Option<bool>, str> {
 
 priv fn Section.texts(s: Section, doc: yaml.Doc, name: str) -> Result<Vec<str>, str> {
     let out: Vec<str> = []
-    match s.get(name) {
+    match s.get(doc, name)? {
         .Some(.List(items)) => {
             for item in items { out.push(text_of(value_at(doc, item)?, "!!str")?) }
         }

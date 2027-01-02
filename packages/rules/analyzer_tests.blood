@@ -2,7 +2,8 @@
 namespace rules
 
 priv fn scripts_from(text: str) -> Vec<ShellScript> needs { std.test.Asserts } {
-    prepared(text, false).scripts.clone()
+    let file = prepared(text, false)
+    [file.shells.script(s) for s in file.scripts]
 }
 
 /// The findings in the scripts of a Dockerfile, as line and code.

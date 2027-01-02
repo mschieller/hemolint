@@ -1,43 +1,41 @@
 /// What rules remember about the stages of a Dockerfile.
 namespace rules
 
-priv struct StageVariables {
-    alias: str
-    names: Vec<str>
-}
-
 /// The variables that are set where a step runs. A stage has those of the stage it's
 /// built on, and `ARG` counts for the rest of the file.
 @derive(Default)
 pub struct Variables {
-    priv stages: Vec<StageVariables> = []
+    priv scopes: Scopes = Scopes {}
+    /// The alias of each scope.
+    priv aliases: Vec<str> = []
     priv args: Vec<str> = []
 }
 
 pub fn Variables.follow(mut v: Variables, instruction: dockerfile.Instruction) {
     match instruction {
-        .From(base) => {
-            let names: Vec<str> = []
-            if v.stages.find_index({ s => s.alias == base.image.name }) is .Some(i) { names = v.stages[i].names.clone() }
-            v.stages.push(StageVariables { alias: (base.alias ?? "").clone(), names })
-        }
+        .From(base) => v.enter((base.alias ?? "").clone(), v.aliases.find_index({ alias => alias == base.image.name }))
         .Env(pairs) => {
-            if v.stages.is_empty() { v.stages.push(StageVariables { alias: "", names: [] }) }
-            let last = v.stages.len() - 1
-            for p in pairs { v.stages[last].names.push(p.key.clone()) }
+            if v.aliases.is_empty() { v.enter("", .None) }
+            for p in pairs { v.scopes.add(p.key) }
         }
         .Arg { name, .. } => {
-            if v.stages.is_empty() { v.stages.push(StageVariables { alias: "", names: [] }) }
+            if v.aliases.is_empty() { v.enter("", .None) }
             v.args.push(name.clone())
         }
         _ => ()
     }
 }
 
+priv fn Variables.enter(mut v: Variables, move alias: str, base: Option<u64>) {
+    v.scopes.enter(base)
+    v.aliases.push(alias)
+}
+
 /// Whether `text` uses a variable that is set, as `$${name}`.
 pub fn Variables.used_in(v: Variables, text: str) -> bool {
+    if !text.contains("$${") { return false }
     if v.args.any({ name => text.contains("$${${name}}") }) { return true }
-    !v.stages.is_empty() && v.stages[v.stages.len() - 1].names.any { name => text.contains("$${${name}}") }
+    !v.aliases.is_empty() && v.scopes.any(v.scopes.reach(), { name => text.contains("$${${name}}") })
 }
 
 /// Something that holds for a stage from some step on, and for the stages built on
