@@ -1,0 +1,84 @@
+/// The variables that are set in each stage of a Dockerfile.
+///
+/// A stage starts with those of the stage it's built on. It points to that one instead of
+/// having a copy, because there can be thousands of stages, variables and scripts.
+namespace rules
+
+/// What one stage sets itself.
+priv struct OwnNames {
+    below: Option<u64>
+    names: Vec<str>
+    /// How long the names are, with those of the scopes below.
+    size: u64
+}
+
+/// The last scope is the one of the current stage, and the others don't change any more.
+@derive(Default)
+pub struct Scopes {
+    priv all: Vec<OwnNames> = []
+    /// The names in the last scope.
+    priv current: Set<str> = Set.new()
+}
+
+/// The variables that were set at one place in a Dockerfile.
+@derive(Copy)
+pub struct Reach {
+    priv scope: u64
+    /// How many of the scope's own names.
+    priv count: u64
+    /// How long the names are. One can count more than once.
+    pub size: u64
+}
+
+/// Starts a scope with what `below` has, and gives its number.
+pub fn Scopes.enter(mut s: Scopes, below: Option<u64>) -> u64 {
+    let from = below
+    if below is .Some(i) && s.all[i].names.is_empty() { from = s.all[i].below }
+    let size: u64 = if from is .Some(i) { s.all[i].size } else { 0 }
+    s.all.push(OwnNames { below: from, names: [], size })
+    s.current.clear()
+    s.all.len() - 1
+}
+
+/// Sets a variable in the last scope. There has to be one.
+pub fn Scopes.add(mut s: Scopes, name: str) {
+    if !s.current.insert(name.clone()) { return }
+    let last = s.all.len() - 1
+    s.all[last].names.push(name.clone())
+    s.all[last].size += name.len()
+}
+
+/// What's set now.
+pub fn Scopes.reach(s: Scopes) -> Reach {
+    let scope = s.all.len() - 1
+    Reach { scope, count: s.all[scope].names.len(), size: s.all[scope].size }
+}
+
+/// The names, sorted and without duplicates.
+pub fn Scopes.names(s: Scopes, reach: Reach) -> Vec<str> {
+    let out: Vec<str> = []
+    let count = reach.count
+    let next = Option<u64>.Some(reach.scope)
+    while next is .Some(i) {
+        for name in s.all[i].names[..count] { out.push(name.clone()) }
+        next = s.all[i].below
+        if next is .Some(below) { count = s.all[below].names.len() }
+    }
+    out.sort()
+    out.dedup()
+    out
+}
+
+/// Whether any of the names passes `check`.
+pub fn Scopes.any(s: Scopes, reach: Reach, check: str -> bool from { check }) -> bool {
+    let count = reach.count
+    let next = Option<u64>.Some(reach.scope)
+    while next is .Some(i) {
+        for name in s.all[i].names[..count] {
+            if check(name) { return true }
+        }
+        next = s.all[i].below
+        if next is .Some(below) { count = s.all[below].names.len() }
+    }
+    false
+}

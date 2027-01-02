@@ -5,10 +5,10 @@ pub fn dl3002(d: Dockerfile) -> Vec<Finding> {
     let problem = Problem { code: "DL3002", severity: .Warning, message: "Last USER should not be root" }
     if !d.has_user() { return [] }
     let started = false
-    let env: Map<str, str> = Map.new()
+    let env = Values { stages: [] }
     let alias = ""
-    // The variables of earlier stages by alias, for stages built on them.
-    let stages: Map<str, Map<str, str>> = Map.new()
+    // The earlier stages by alias, for stages built on them.
+    let stages: Map<str, u64> = Map.new()
     // The line of the last `USER` in each stage, or 0 if that isn't root.
     // hadolint tells stages apart by their line, and `FROM a FROM b` is two on one line.
     let root_lines: Vec<u64> = []
@@ -16,11 +16,10 @@ pub fn dl3002(d: Dockerfile) -> Vec<Finding> {
     for s in d.steps {
         match s.instruction {
             .From(base) => {
-                if !alias.is_empty() { stages.insert(std.text.lower(alias), env.clone()) }
+                if !alias.is_empty() { stages.insert(std.text.lower(alias), env.stages.len() - 1) }
                 alias = base.alias ?? ""
                 let plain = base.image.registry is .None && base.tag is .None && base.digest is .None
-                env = Map.new()
-                if plain && stages.get_view(base.image.name) is .Some(vars) { env = vars.to_owned() }
+                env.enter(if plain { stages.lookup(base.image.name) } else { .None })
                 started = true
                 if s.line != stage_line { root_lines.push(0) }
                 stage_line = s.line
@@ -32,12 +31,46 @@ pub fn dl3002(d: Dockerfile) -> Vec<Finding> {
             }
             .Env(pairs) => {
                 if !started { continue }
-                for p in pairs { env.insert(p.key.clone(), expand(env, drop_quotes(p.value))) }
+                for p in pairs { env.set(p.key, expand(env, drop_quotes(p.value))) }
             }
             _ => ()
         }
     }
     [problem.at(line) for line in root_lines if line > 0]
+}
+
+/// What a stage sets itself, and the stage that it has the rest from.
+priv struct StageValues {
+    below: Option<u64>
+    values: Map<str, str>
+}
+
+/// The values of variables in each stage. Stages built on another one don't have a copy,
+/// because there can be thousands.
+priv struct Values {
+    stages: Vec<StageValues>
+}
+
+priv fn Values.enter(mut v: Values, below: Option<u64>) {
+    let from = below
+    if below is .Some(i) && v.stages[i].values.is_empty() { from = v.stages[i].below }
+    v.stages.push(StageValues { below: from, values: Map.new() })
+}
+
+/// Sets a variable in the last stage.
+priv fn Values.set(mut v: Values, name: str, move value: str) {
+    let last = v.stages.len() - 1
+    v.stages[last].values.insert(name.clone(), value)
+}
+
+/// The value in the last stage.
+priv fn Values.find(v: Values, name: view str) -> Option<view str> from { v } {
+    let next = Option<u64>.Some(v.stages.len() - 1)
+    while next is .Some(i) {
+        if v.stages[i].values.get_view(name) is .Some(value) { return .Some(value) }
+        next = v.stages[i].below
+    }
+    .None
 }
 
 priv fn is_root(user: str) -> bool {
@@ -49,7 +82,7 @@ priv const ENOUGH: u64 = 5
 
 /// Replaces `$name` and `$${name}`. `$$$$` is a dollar. A name that isn't set stays,
 /// and so do forms like `$${name:-default}`. Gives only the start of the result.
-priv fn expand(env: Map<str, str>, text: str) -> str {
+priv fn expand(env: Values, text: str) -> str {
     let out = ""
     let at: u64 = 0
     while out.len() < ENOUGH && text.find_sub_in(at, text.len(), "$$") is .Some(dollar) {
@@ -62,7 +95,7 @@ priv fn expand(env: Map<str, str>, text: str) -> str {
         }
         if text[at..].starts_with("{") && text.find_sub_in(at, text.len(), "}") is .Some(end) {
             let name = text[at + 1..end]
-            if is_variable_name(name) && env.get_view(name) is .Some(value) {
+            if is_variable_name(name) && env.find(name) is .Some(value) {
                 out.push(value)
                 at = end + 1
                 continue
@@ -74,7 +107,7 @@ priv fn expand(env: Map<str, str>, text: str) -> str {
             end += 1
         }
         let name = text[at..end]
-        if is_variable_name(name) && env.get_view(name) is .Some(value) {
+        if is_variable_name(name) && env.find(name) is .Some(value) {
             out.push(value)
             at = end
         } else {

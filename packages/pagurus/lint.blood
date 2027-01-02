@@ -34,17 +34,20 @@ pub fn lint(sources: Vec<Source>, settings: config.Config) -> Results needs { st
     // One batch with everything runs right here.
     let batch = if size < WORTH_THREADS { std.num.max(sources.len(), 1) } else { BATCH }
     let files = std.tasks.par_map_dynamic(sources.view_of(), batch, { s => read(s) })
-    let scripts: Vec<rules.ShellScript> = []
+    // Each script of each file.
+    let scripts: Vec<(u64, u64)> = []
     let starts: Vec<u64> = []
-    for f in mut files {
+    let to_check: u64 = 0
+    for i in 0..files.len() {
         starts.push(scripts.len())
-        scripts.append_move(std.mem.take(mut f.ready.scripts))
+        for k in 0..files[i].ready.scripts.len() {
+            scripts.push((i, k))
+            to_check += files[i].ready.scripts[k].size()
+        }
     }
     starts.push(scripts.len())
-    let to_check: u64 = 0
-    for s in scripts { to_check += s.size() }
     let each = if to_check < SCRIPTS_WORTH_THREADS { std.num.max(scripts.len(), 1) } else { 1 }
-    let found = std.tasks.par_map_dynamic(scripts.view_of(), each, { s => s.check() })
+    let found = std.tasks.par_map_dynamic(scripts.view_of(), each, { s => files[s.0].ready.check(s.1) })
     let rule_settings = settings.rule_settings()
     let places = [i for i in 0..sources.len()]
     let out = std.tasks.par_map_dynamic(places.view_of(), batch, { i =>
