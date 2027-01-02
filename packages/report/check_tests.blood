@@ -49,7 +49,7 @@ priv fn check_json(format: Format, findings: Vec<rules.Finding>, want: str) {
 priv fn stdout_of(formats: Vec<Format>, findings: Vec<rules.Finding>) -> str {
     let out = ""
     for output in outputs([], formats) {
-        assert output.path == "-"
+        assert output.path.text == "-"
         out.push(text_of(output.format, findings, true))
     }
     out

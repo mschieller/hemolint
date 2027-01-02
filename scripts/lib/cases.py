@@ -1,5 +1,6 @@
 """Command lines, config files and environments for scripts/compare --cases."""
 import re
+import sys
 
 SAMPLE = b"""FROM debian
 LABEL a=b version=1 mail=x@y.z
@@ -375,6 +376,16 @@ def cases(Case, rng, changes=900):
     for name in names:
         for args in ([name], ["good", name, "Dockerfile"], ["-c", name, "Dockerfile"], ["-o", name, "Dockerfile"], ["-o", name, "-f", "json", "-o", "after", "Dockerfile"]):
             out.append(Case(f"file: {args}"[:200], args, odd, links=links, shut=("none", "shut")))
+    # Names that aren't UTF-8, which a Mac refuses. The last one is, and looks like some of the others.
+    if sys.platform != "darwin":
+        for raw in b"a\xe9b", b"\xe2\x82", b"\xed\xa0\x80=", b"d\xff/\xfe", "\ufffd".encode():
+            name = raw.decode("utf-8", "surrogateescape")
+            files = {**extra, name: SAMPLE, "broken" + name: b"FROM a\nFOO\n", "conf" + name: one("DL3008"), "bad" + name: b"ignored: 1\n"}
+            for form in "tty", "json", "checkstyle", "codeclimate", "gitlab_codeclimate", "gnu", "codacy", "sonarqube", "sarif", "junit":
+                out.append(Case(f"name {name!r} as {form}", ["-f", form, name, "Dockerfile"], files))
+            for args in (["missing" + name], ["broken" + name], ["-c", "conf" + name, name], ["--config=bad" + name, name], ["-o", "new" + name, name],
+                         ["-f", "json", "-onew" + name, "-o", "new", name], ["--file-path-in-report", name, "-f", "checkstyle", name]):
+                out.append(Case(f"name: {args}", args, files))
     for name in "/dev/stdout", "/dev/stderr", "/dev/null", "/dev/full", "/dev/fd/1":
         for args in (["-o", name, "Dockerfile"], ["-o", name, "good"], ["-f", "json", "-f", "gnu", "-o", name, "-o", "-", "Dockerfile"]):
             out.append(Case(f"file: {args}", args, extra))

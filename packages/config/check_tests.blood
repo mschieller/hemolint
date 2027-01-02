@@ -33,14 +33,41 @@ priv fn check_environment(variables: Vec<(str, str)>, want: Partial) {
 }
 
 priv fn check_command_line(args: Vec<str>, want: CommandLine) {
-    match read_command_line(args) {
+    match read_command_line([report.Path.of(a) for a in args]) {
         .Run(got) => { assert got == want }
         .Refused(message) => { assert message == "" }
-        _ => { assert want == CommandLine { files: ["to be read"] } }
+        _ => { assert want == CommandLine { files: [report.Path.of("to be read")] } }
     }
 }
 
-priv fn check_command_line_refused(args: Vec<str>) { assert read_command_line(args) is .Refused(_) }
+priv fn check_command_line_refused(args: Vec<str>) { assert read_command_line([report.Path.of(a) for a in args]) is .Refused(_) }
+
+/// An argument that isn't UTF-8 after `start`.
+priv fn odd_after(start: str) -> report.Path {
+    let bytes = std.bytes.of_str(start)
+    bytes.push_bytes([0xe9, '=', 0xff])
+    report.Path.of_bytes(bytes)
+}
+
+test "paths keep their bytes wherever they are" {
+    let many: Vec<(Vec<report.Path>, CommandLine)> = [
+        ([odd_after("")], CommandLine { files: [odd_after("")] }),
+        ([report.Path.of("--"), odd_after("-c")], CommandLine { files: [odd_after("-c")] }),
+        ([report.Path.of("-c"), odd_after("")], CommandLine { config_file: .Some(odd_after("")) }),
+        ([odd_after("-c")], CommandLine { config_file: .Some(odd_after("")) }),
+        ([odd_after("-vc")], CommandLine { version: true, config_file: .Some(odd_after("")) }),
+        ([odd_after("--config=")], CommandLine { config_file: .Some(odd_after("")) }),
+        ([odd_after("-o"), odd_after("--output=é")], CommandLine { outputs: [odd_after(""), odd_after("é")] }),
+        ([odd_after("--file-path-in-report=")], CommandLine { file_path_in_report: .Some("�=�") }),
+    ]
+    for case in many {
+        match read_command_line(case.0) {
+            .Run(got) => { assert got == case.1 }
+            _ => { assert case.1 == CommandLine {} }
+        }
+    }
+    for start in ["-", "--", "--é", "-v"] { assert read_command_line([odd_after(start)]) is .Refused(_) }
+}
 
 test "aliases that stand for a huge tree take no time" {
     let text = "a0: &a0 [x, x, x, x, x, x, x, x, x]\n"

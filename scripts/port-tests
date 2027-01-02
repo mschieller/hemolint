@@ -435,13 +435,17 @@ def merged(value):
     return partial(value)
 
 
+def a_path(value):
+    return f"report.Path.of({text(value)})"
+
+
 def command_line(args):
     def expect(value):
         version, file, files, path, outputs, config = value.args
         shown = struct("CommandLine", [
-            ("version", "true" if version.name == "True" else None), ("config_file", optional(file)),
-            ("files", many(files) if files else None), ("file_path_in_report", optional(path)),
-            ("outputs", many(outputs) if outputs else None),
+            ("version", "true" if version.name == "True" else None), ("config_file", optional(file, a_path)),
+            ("files", many(files, a_path) if files else None), ("file_path_in_report", optional(path)),
+            ("outputs", many(outputs, a_path) if outputs else None),
             ("settings", partial(config) if config.fields else None)])
         return f"check_command_line({many(args)}, {shown})"
     return expect

@@ -39,9 +39,11 @@ test "a mistake in a file is on one line, also when the name of the file has a l
 }
 
 test "outputs pair up with formats" {
-    assert outputs([], []) == [Output { path: "-", format: .Tty }]
-    assert outputs(["a", "b"], [.Json])
-        == [Output { path: "a", format: .Json }, Output { path: "b", format: .Tty }]
-    assert outputs(["a"], [.Json, .Sarif])
-        == [Output { path: "a", format: .Json }, Output { path: "-", format: .Sarif }]
+    assert outputs([], []) == [Output { path: Path.of("-"), format: .Tty }]
+    assert outputs([Path.of("a"), Path.of("b")], [.Json])
+        == [Output { path: Path.of("a"), format: .Json }, Output { path: Path.of("b"), format: .Tty }]
+    assert outputs([Path.of("a")], [.Json, .Sarif])
+        == [Output { path: Path.of("a"), format: .Json }, Output { path: Path.of("-"), format: .Sarif }]
+    // They look the same, but are two files.
+    assert outputs([Path.of_bytes([0xe9]), Path.of_bytes([0xe8])], [.Json, .Json]).len() == 2
 }

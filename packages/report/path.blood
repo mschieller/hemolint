@@ -1,0 +1,50 @@
+/// Names of files, which are only bytes on Linux.
+namespace report
+
+/// A path to open and how to show it.
+@derive(Eq, Show)
+pub struct Path {
+    pub raw: std.path.OsPath
+    /// With a `�` for each byte that isn't UTF-8, like hadolint. Other paths can have the same text.
+    pub text: str
+}
+
+pub fn Path.of(text: str) -> Path { Path { raw: std.path.OsPath.from_str(text), text: text.clone() } }
+
+pub fn Path.of_bytes(bytes: [u8]) -> Path {
+    let text = ""
+    let at: u64 = 0
+    while at < bytes.len() {
+        if character_at(bytes, at) is .Some(character) {
+            text.push(character)
+            at += character.len()
+        } else {
+            text.push("�")
+            at += 1
+        }
+    }
+    Path { raw: std.path.OsPath.from_bytes(bytes), text }
+}
+
+/// The character in UTF-8 that starts at a place, if there is one.
+pub fn character_at(bytes: [u8], at: u64) -> Option<str> {
+    let first = bytes[at]
+    let length: u64 = if first < 0x80 { 1 } else if first < 0xe0 { 2 } else if first < 0xf0 { 3 } else { 4 }
+    if at + length > bytes.len() { return .None }
+    try std.text.from_utf8_slice(bytes[at..at + length])
+}
+
+test "each byte that isn't UTF-8 is shown by itself" {
+    assert Path.of_bytes(std.bytes.of_str("aé€😀�")) == Path.of("aé€😀�")
+    let cases: Vec<(Vec<u8>, str)> = [
+        ([97, 0xe9, 98], "a�b"), ([97, 0xe2, 0x82], "a��"), ([0xe2, 0x82, 97], "��a"), ([0xed, 0xa0, 0x80], "���"),
+        ([0xf0, 0x9f, 0x98], "���"), ([0x80, 0xff], "��"), ([0xc0, 0xaf], "��"), ([0xf4, 0x90, 0x80, 0x80], "����"),
+        ([0xef, 0xbf], "��"), ([0xef, 0xbf, 0xbd, 0xef], "��"),
+    ]
+    for c in cases {
+        let path = Path.of_bytes(c.0)
+        assert path.text == c.1
+        assert path.raw.view_of() == c.0.view_of()
+        assert path != Path.of(c.1)
+    }
+}

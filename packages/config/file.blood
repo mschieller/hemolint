@@ -2,35 +2,49 @@
 namespace config
 
 /// The file with the configuration, if the user has one.
-pub fn find_file() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+pub fn find_file() -> Option<report.Path> needs { std.sys.Env, std.sys.Fs } {
     for name in [".hadolint.yaml", ".hadolint.yml"] {
-        // Only then the whole path, because finding that takes longer than looking for the file.
-        if is_file(name) && (try std.sys.Fs.resolve(".")) is .Ok(here) { return .Some("$here/$name") }
+        if !is_file(std.path.OsPath.from_str(name)) { continue }
+        // Only then the whole path, because finding that takes longer than looking for the file. It's only to
+        // show. A directory whose path isn't UTF-8 has none here.
+        return .Some(if (try std.sys.Fs.resolve(".")) is .Ok(here) { report.Path.of("$here/$name") } else { report.Path.of(name) })
     }
-    let paths: Vec<str> = []
-    let home = std.sys.Env.var("HOME")
+    let paths: Vec<std.path.OsPath> = []
+    let home = directory_in("HOME")
     // The XDG directory has to be absolute to count.
-    let shared: Option<str> = .None
-    if std.sys.Env.var("XDG_CONFIG_HOME") is .Some(dir) && dir.starts_with("/") { shared = .Some(dir.clone()) }
-    if shared is .None && home is .Some(dir) { shared = .Some("$dir/.config") }
+    let shared: Option<std.path.OsPath> = .None
+    if directory_in("XDG_CONFIG_HOME") is .Some(dir) && dir.is_absolute() { shared = .Some(dir.clone()) }
+    if shared is .None && home is .Some(dir) { shared = .Some(below(dir, ".config")) }
     if shared is .Some(dir) {
-        paths.push("$dir/hadolint.yaml")
-        paths.push("$dir/hadolint.yml")
+        for name in ["hadolint.yaml", "hadolint.yml"] { paths.push(below(dir, name)) }
     }
     if home is .Some(dir) {
-        for name in ["hadolint.yaml", "hadolint.yml", "config.yaml", "config.yml"] { paths.push("$dir/.hadolint/$name") }
-        paths.push("$dir/.hadolint.yaml")
-        paths.push("$dir/.hadolint.yml")
+        for name in [
+            ".hadolint/hadolint.yaml", ".hadolint/hadolint.yml", ".hadolint/config.yaml", ".hadolint/config.yml", ".hadolint.yaml",
+            ".hadolint.yml",
+        ] { paths.push(below(dir, name)) }
     }
     for path in paths {
-        if is_file(path) { return .Some(path.clone()) }
+        if is_file(path) { return .Some(report.Path.of_bytes(path.view_of())) }
     }
     .None
 }
 
+/// The directory that a variable in the environment names.
+priv fn directory_in(name: str) -> Option<std.path.OsPath> needs { std.sys.Env } {
+    .Some(std.path.OsPath.from_bytes(std.sys.Env.var_bytes(name)?))
+}
+
+/// Always with one more `/`, which shows in the path.
+priv fn below(dir: std.path.OsPath, name: str) -> std.path.OsPath {
+    let bytes = dir.view_of().to_vec()
+    bytes.push_bytes(std.bytes.of_str("/$name"))
+    std.path.OsPath.from_bytes(bytes)
+}
+
 /// Whether there's something else than a directory, which can be at the end of a link.
-pub fn is_file(path: str) -> bool needs { std.sys.Fs } {
-    match try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) {
+pub fn is_file(path: std.path.OsPath) -> bool needs { std.sys.Fs } {
+    match try std.sys.Fs.stat_follow_os(path) {
         .Ok(stat) => !(stat.kind is .Dir)
         .Err(_) => false
     }
