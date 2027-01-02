@@ -172,7 +172,20 @@ the others, the time grows about ten times. Limulus stops after 3 million steps 
 only SC1072, which says so. The rules about commands still check the script."""
 evidence = "For 9 functions in one `RUN` that each call all the others, both give the same findings, and hadolint takes 6 s and 1.3 GB. Limulus stops at 10, and ShellCheck runs out of memory at 12 GB there. No case in scripts/lib/cases.py shows it, because hadolint would need more memory than scripts/compare allows. scripts/test-limits has it."
 when.pagurus = { stdout = "SC1072", stderr = '^$' }
-when.besides = "SC1072 .*The data flow in this script takes too long to follow, so Limulus can't check it\\."
+when.besides = "SC1072 .*(The data flow in this script takes too long to follow, so Limulus can't check it|The scripts before this one take too long to check, so Pagurus doesn't check it)\\."
+when.fewer = true
+
+[[difference]]
+id = "scripts-together-too-long"
+title = "`SC` findings stop when the scripts of a Dockerfile take too long together"
+cause = """
+The scripts of one Dockerfile have 3 million steps together, for reading and checking them. A script is checked
+if those before it took fewer. Each one after that gets only SC1072, which says so. The rules about commands
+still check it, unless reading the scripts before it took that many steps already. Then they skip it, and Pagurus
+says so on standard error. hadolint has no limit."""
+evidence = "For 100 times the same `RUN` with 8 functions that each call all the others, Pagurus checks the first 16 and reports `The scripts before this one take too long to check, so Pagurus doesn't check it` for the others. The Dockerfile in the corpus that needs the most steps has 84,327. No case in scripts/lib/cases.py shows it. scripts/test-limits does."
+when.pagurus = { stdout = "SC1072", stderr = '^$|\d+ The shell script comes after scripts that take too long to read\.' }
+when.besides = "SC1072 .*The scripts before this one take too long to check, so Pagurus doesn't check it\\."
 when.fewer = true
 
 [[difference]]
@@ -184,5 +197,5 @@ In Limulus that counts for the same 3 million steps as the data flow, see `data-
 reach them, it reports only SC1072, which says so. The rules about commands still check the script."""
 evidence = "For the script in scripts/test-limits that is just under the limit, hadolint takes more than a minute. So no case in scripts/lib/cases.py shows it, because scripts/compare stops a program after that. Nothing in the corpus comes near it."
 when.pagurus = { stdout = "SC1072", stderr = '^$' }
-when.besides = "SC1072 .*Some checks take too long for this script, so Limulus can't check it\\."
+when.besides = "SC1072 .*(Some checks take too long for this script, so Limulus can't check it|The scripts before this one take too long to check, so Pagurus doesn't check it)\\."
 when.fewer = true

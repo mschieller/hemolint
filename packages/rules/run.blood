@@ -4,7 +4,7 @@ namespace rules
 pub struct Outcome {
     /// Rule by rule, without what pragmas say to ignore.
     pub findings: Vec<Finding>
-    /// Scripts that the shell parser can't read, which rules about commands skip.
+    /// Scripts that weren't read, which rules about commands skip.
     pub unread: Vec<Unread>
 }
 
@@ -12,7 +12,7 @@ pub struct Outcome {
 pub struct Unread {
     /// The line of the instruction.
     pub line: u64
-    pub limit: shell.Limit
+    pub why: Skipped
 }
 
 /// A Dockerfile that's ready for the rules.
@@ -33,11 +33,11 @@ pub fn prepare(move tree: Vec<dockerfile.Positioned>, move scripts: Vec<Script>)
 }
 
 /// What to report about one of `scripts`.
-pub fn Prepared.check(p: Prepared, at: u64) -> Option<Finding> { p.shells.script(p.scripts[at]).check() }
+pub fn Prepared.check(p: Prepared, at: u64) -> Checked { p.shells.script(p.scripts[at]).check() }
 
-/// What the rules find in a Dockerfile, given what `Prepared.check` found in each script.
-pub fn finish(file: Prepared, in_scripts: [Option<Finding>], settings: Settings) -> Outcome {
-    apply(file.dockerfile, settings, [f.clone() for found in in_scripts if found is .Some(f)])
+/// What the rules find in a Dockerfile, given what was found in its scripts.
+pub fn finish(file: Prepared, move in_scripts: Vec<Finding>, settings: Settings) -> Outcome {
+    apply(file.dockerfile, settings, move in_scripts)
 }
 
 /// Every rule on one Dockerfile, with what was found in its scripts.
@@ -58,7 +58,7 @@ priv fn apply(d: Dockerfile, settings: Settings, move in_scripts: Vec<Finding>) 
     let unread: Vec<Unread> = []
     for steps in [d.steps.view_of(), d.triggers.view_of()] {
         for s in steps {
-            if s.script.unsupported is .Some(limit) { unread.push(Unread { line: s.line, limit }) }
+            if s.script.skipped is .Some(why) { unread.push(Unread { line: s.line, why }) }
         }
     }
     let findings = if settings.disable_ignore_pragma { out } else { without_ignored(d.steps, move out) }

@@ -1,6 +1,16 @@
 /// The commands in a shell script, the way hadolint's rules look at them.
 namespace rules
 
+/// Why the rules don't have the commands of a script.
+@derive(Copy, Eq, Show)
+pub enum Skipped {
+    /// It's beyond a limit of the shell parser.
+    TooDeep
+    TooLong
+    /// The scripts before it in the Dockerfile took all the steps, see `MOST_STEPS`.
+    Earlier
+}
+
 /// A script and what the rules need to know about it.
 @derive(Default)
 pub struct Script {
@@ -10,9 +20,9 @@ pub struct Script {
     /// wrapper around it.
     pub count: u64 = 0
     pub has_pipes: bool = false
-    /// Set when the script is beyond the limits of the shell parser, which leaves
-    /// it without commands.
-    pub unsupported: Option<shell.Limit> = .None
+    pub skipped: Option<Skipped> = .None
+    /// How many steps the parser took.
+    pub steps: u64 = 0
 }
 
 /// An argument, or a flag taken from one. `id` grows with the position of the
@@ -32,28 +42,32 @@ pub struct Command {
 }
 
 pub fn Script.read(text: str) -> Script {
-    let script = Script {}
-    match shell.parse(text) {
-        .Script(tree) => {
-            // The commands that are inside the wrappers seen last.
-            let wrapped: Vec<shell.NodeId> = []
-            for id in tree.walk() {
-                if tree.kind(id) is .Pipe(_) { script.has_pipes = true }
-                let .Some((command, wrappers)) = simple_command(tree, id, 0) else { continue }
-                if !wrapped.is_empty() && wrapped[wrapped.len() - 1] == command {
-                    // This one was read with its outermost wrapper.
-                    if id == command { wrapped.truncate(wrapped.len() - 1) }
-                    continue
-                }
-                if id != command { wrapped.push(command) }
-                if read_command(tree, command) is .Some(c) {
-                    script.count += wrappers + 1
-                    script.commands.push(c)
-                }
-            }
+    // Like `shell.parse`, which doesn't count the steps.
+    let parsed = shell.parse_script(text, shell.ParseOptions { after_shebang: true, max_depth: 500, max_height: std.u64.MAX })
+    let script = Script { steps: parsed.steps }
+    if parsed.limit is .Some(limit) {
+        script.skipped = .Some(match limit {
+            .Depth => .TooDeep
+            .Steps => .TooLong
+        })
+        return script
+    }
+    let .Some(tree) = parsed.tree else { return script }
+    // The commands that are inside the wrappers seen last.
+    let wrapped: Vec<shell.NodeId> = []
+    for id in tree.walk() {
+        if tree.kind(id) is .Pipe(_) { script.has_pipes = true }
+        let .Some((command, wrappers)) = simple_command(tree, id, 0) else { continue }
+        if !wrapped.is_empty() && wrapped[wrapped.len() - 1] == command {
+            // This one was read with its outermost wrapper.
+            if id == command { wrapped.truncate(wrapped.len() - 1) }
+            continue
         }
-        .Invalid(_) => ()
-        .Unsupported(limit) => script.unsupported = .Some(limit)
+        if id != command { wrapped.push(command) }
+        if read_command(tree, command) is .Some(c) {
+            script.count += wrappers + 1
+            script.commands.push(c)
+        }
     }
     script
 }

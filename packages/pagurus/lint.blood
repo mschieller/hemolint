@@ -47,7 +47,8 @@ pub fn lint(sources: Vec<Source>, settings: config.Config) -> Results needs { st
     }
     starts.push(scripts.len())
     let each = if to_check < SCRIPTS_WORTH_THREADS { std.num.max(scripts.len(), 1) } else { 1 }
-    let found = std.tasks.par_map_dynamic(scripts.view_of(), each, { s => files[s.0].ready.check(s.1) })
+    let budgets = [rules.Budget.new() for _ in 0..files.len()]
+    let found = std.tasks.par_map_dynamic(scripts.view_of(), each, { s => files[s.0].ready.check_within(s.1, budgets[s.0]) })
     let rule_settings = settings.rule_settings()
     let places = [i for i in 0..sources.len()]
     let out = std.tasks.par_map_dynamic(places.view_of(), batch, { i =>
@@ -75,7 +76,9 @@ priv fn read(s: Source) -> File needs { std.tasks.Tasks } {
             let size: u64 = 0
             for p in tree { size += rules.script_of(p.instruction).len() }
             let batch = if size < SCRIPTS_WORTH_THREADS { std.num.max(tree.len(), 1) } else { BATCH }
-            let scripts = std.tasks.par_map_dynamic(tree.view_of(), batch, { p => rules.script_in(p.instruction) })
+            let budget = rules.Budget.new()
+            let read = std.tasks.par_map_dynamic(tree.view_of(), batch, { p => rules.script_within(p.instruction, budget) })
+            let scripts = rules.scripts_within(tree, move read)
             File { ready: rules.prepare(move tree, move scripts), error: .None }
         }
         .Err(error) => File { ready: rules.prepare([], []), error: .Some(move error) }
@@ -90,18 +93,19 @@ priv struct Linted {
 priv fn linted(
     s: Source,
     file: File,
-    in_scripts: [Option<rules.Finding>],
+    in_scripts: [Option<rules.Checked>],
     settings: config.Config,
     rule_settings: rules.Settings,
 ) -> Linted {
     let checked = report.Checked { file: s.file.clone(), source: s.source.clone(), error: file.error.clone() }
     let notes: Vec<str> = []
     if file.error is .None {
-        let outcome = rules.finish(file.ready, in_scripts, rule_settings)
+        let outcome = rules.finish(file.ready, file.ready.findings_within(in_scripts), rule_settings)
         for u in outcome.unread {
-            let why = match u.limit {
-                .Depth => "is nested too deeply"
-                .Steps => "takes too long to read"
+            let why = match u.why {
+                .TooDeep => "is nested too deeply"
+                .TooLong => "takes too long to read"
+                .Earlier => "comes after scripts that take too long to read"
             }
             notes.push("${s.file}:${u.line} The shell script $why. Rules about commands skip it.")
         }

@@ -29,6 +29,7 @@ LEVELS = [50, 150, 240, 250, 260, 300, 310, 320, 600, 620, 640, 1250, 2300, 2500
 TOO_DEEP = "This is nested too deeply for Limulus, so it can't check the script."
 TOO_LONG = "The data flow in this script takes too long to follow, so Limulus can't check it."
 MUCH_TO_COMPARE = "Some checks take too long for this script, so Limulus can't check it."
+AFTER_OTHERS = "The scripts before this one take too long to check, so Pagurus doesn't check it."
 # Just under the limit, the script gets its usual finding.
 COMPARED = "CABccbbbaac is referenced but not assigned (did you mean 'ABCccbbbaac'?)."
 # How long a script of these may take.
@@ -74,11 +75,37 @@ def too_much():
         yield f"{n} similar names", HEAD.format("sh") + similar_names(n) + "\nRUN echo $a\n", says
 
 
+def many():
+    """Dockerfiles with many long scripts, how many of them are checked at least and how many at most."""
+    in_each_other = "".join(f"f{i}() {{ sudo ls;{''.join(f' f{j};' for j in range(8) if j != i)} }}; " for i in range(8)) + "f0"
+    for name, script, least, most in (
+        ("functions that call each other", in_each_other, 10, 30),
+        ("commands", "sudo ls $a" + "; cd $x" * 20_000, 3, 30),
+    ):
+        for n in least, 100:
+            yield f"{n} scripts of {name}", "FROM debian:12\n" + f"RUN {script}\n" * n, (n, least, most)
+
+
+def problem_with_many(seconds, out, err, n, least, most):
+    """What's wrong with the output for one of `many()`. All scripts from some place on have the same finding."""
+    lines = [int(line) for line in re.findall(rf"(?m)^\S+:(\d+) SC1072 error: {re.escape(AFTER_OTHERS)}$", out.decode())]
+    checked = n - len(lines)
+    unread = [int(line) for line in re.findall(r"(?m)^\S+:(\d+) The shell script comes after scripts that take too long to read\.", err.decode())]
+    if seconds > FEW_SECONDS:
+        return f"{seconds:.0f} s"
+    if not least <= checked <= most:
+        return f"{checked} scripts are checked"
+    if lines != list(range(checked + 2, n + 2)) or unread != list(range(n + 2 - len(unread), n + 2)):
+        return "it's not the last scripts that aren't checked"
+    return ""
+
+
 def problem_with(seconds, out, says):
-    """What's wrong with the output for one of `too_much()`. Only the checks of that one script may stop."""
+    """What's wrong with the output for one of `too_much()`. Only the checks of that one script may stop, unless
+    it took all the steps that the scripts of a Dockerfile have together."""
     found = re.findall(r"(?m)^\S+:(\d+) (\w+) \w+: (.*)$", out.decode())
     script = [message for line, code, message in found if line == "3" and code.startswith("SC")]
-    missing = {("3", "DL3004"), ("4", "SC2086")} - {(line, code) for line, code, _ in found}
+    missing = {("3", "DL3004"), ("4", "SC1072" if says in (TOO_LONG, MUCH_TO_COMPARE) else "SC2086")} - {(line, code) for line, code, _ in found}
     if seconds > FEW_SECONDS:
         return f"{seconds:.0f} s"
     if script != ([says] if says else []):
@@ -86,10 +113,10 @@ def problem_with(seconds, out, says):
     return f"no {sorted(missing)}" if missing else ""
 
 
-def run(paths):
+def run(paths, **more):
     start = time.monotonic()
     try:
-        done = subprocess.run([PAGURUS, "--no-color", *paths], capture_output=True, env={"PATH": ""}, timeout=MOST_SECONDS)
+        done = subprocess.run([PAGURUS, "--no-color", *paths], capture_output=True, env={"PATH": ""}, timeout=MOST_SECONDS, **more)
         problem = "" if done.returncode in (0, 1) and b"crash" not in done.stderr else f"status {done.returncode} {done.stderr[:200]!r}"
         return time.monotonic() - start, problem, done.stdout, done.stderr
     except subprocess.TimeoutExpired:
@@ -103,7 +130,7 @@ def main():
         resource.setrlimit(resource.RLIMIT_DATA, (MOST_MEMORY, MOST_MEMORY))
     names, paths, says = [], [], {}
     with tempfile.TemporaryDirectory(prefix="pagurus-") as place:
-        for i, (name, text, *more) in enumerate([*dockerfiles(), *too_much()]):
+        for i, (name, text, *more) in enumerate([*dockerfiles(), *too_much(), *many()]):
             names.append(name)
             if more:
                 says[name] = more[0]
@@ -111,17 +138,21 @@ def main():
             paths[-1].write_text(text)
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             alone = list(pool.map(lambda path: run([path]), paths))
-        together = run(paths)
+        together = [("all together", run(paths))]
+        if platform.system() == "Linux":
+            together.append(("all together on one processor", run(paths, preexec_fn=lambda: os.sched_setaffinity(0, [min(os.sched_getaffinity(0))]))))
     wrong = []
-    for name, (seconds, problem, out, _) in zip(names, alone):
+    for name, (seconds, problem, out, err) in zip(names, alone):
         if not problem and name in says:
-            problem = problem_with(seconds, out, says[name])
+            extra = says[name]
+            problem = problem_with_many(seconds, out, err, *extra) if isinstance(extra, tuple) else problem_with(seconds, out, extra)
         if problem:
             wrong.append((name, problem))
-    if together[1]:
-        wrong.append(("all together", together[1]))
-    elif not wrong and together[2:] != (b"".join(x[2] for x in alone), b"".join(x[3] for x in alone)):
-        wrong.append(("all together", "another output than one by one"))
+    for name, (_, problem, *output) in together:
+        if problem:
+            wrong.append((name, problem))
+        elif not wrong and output != [b"".join(x[2] for x in alone), b"".join(x[3] for x in alone)]:
+            wrong.append((name, "another output than one by one"))
     for name, problem in wrong:
         print(f"{name}: {problem}")
     took = sorted(((seconds, name) for name, (seconds, *_) in zip(names, alone)), reverse=True)[:4]

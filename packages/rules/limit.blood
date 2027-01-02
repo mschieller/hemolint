@@ -1,0 +1,80 @@
+/// How much work the scripts of one Dockerfile can be together.
+///
+/// A script counts after it's done, so the one that goes over the limit still gets its
+/// findings, and those after it don't. Threads can't wait for each other to count, so they
+/// may do a few more. What's reported only depends on the scripts in order.
+namespace rules
+
+/// In steps of Limulus, for reading the scripts and for checking them. A single script has limits
+/// of its own there.
+pub const MOST_STEPS: u64 = 3_000_000
+
+/// The steps that the threads have done so far for one Dockerfile.
+pub struct Budget {
+    priv taken: std.sync.Atomic<u64>
+}
+
+pub fn Budget.new() -> Budget { Budget { taken: std.sync.Atomic.new(0) } }
+
+priv fn Budget.is_left(b: Budget) -> bool { b.taken.load(.Relaxed) < MOST_STEPS }
+
+pub fn Budget.take(b: Budget, steps: u64) { let _ = b.taken.fetch_add(steps, .Relaxed) }
+
+/// Reads the script of an instruction, unless there were too many steps before.
+pub fn script_within(instruction: dockerfile.Instruction, budget: Budget) -> Option<Script> {
+    if !budget.is_left() { return .None }
+    let script = script_in(instruction)
+    budget.take(script.steps)
+    .Some(script)
+}
+
+/// The script of each instruction. `read` has what `script_within` gave for them.
+pub fn scripts_within(tree: Vec<dockerfile.Positioned>, move read: Vec<Option<Script>>) -> Vec<Script> {
+    let out: Vec<Script> = Vec.with_capacity(tree.len())
+    let before: u64 = 0
+    for done in move read {
+        let instruction = tree[out.len()].instruction
+        if before >= MOST_STEPS {
+            out.push(if has_script(instruction) { Script { skipped: .Some(.Earlier) } } else { Script {} })
+            continue
+        }
+        // Another thread may have counted a later script first.
+        let script = (move done) ?? script_in(instruction)
+        before += script.steps
+        out.push(script)
+    }
+    out
+}
+
+priv fn has_script(instruction: dockerfile.Instruction) -> bool {
+    if instruction is .OnBuild(inner) { !script_of(inner).is_empty() } else { !script_of(instruction).is_empty() }
+}
+
+/// Checks one of the scripts, unless there were too many steps before.
+pub fn Prepared.check_within(p: Prepared, at: u64, budget: Budget) -> Option<Checked> {
+    if p.scripts[at].skipped || !budget.is_left() { return .None }
+    let checked = p.check(at)
+    budget.take(p.scripts[at].steps + checked.steps)
+    .Some(checked)
+}
+
+/// What to report about each script. `checked` has what `check_within` gave for them.
+pub fn Prepared.findings_within(p: Prepared, checked: [Option<Checked>]) -> Vec<Finding> {
+    let out: Vec<Finding> = []
+    let before: u64 = 0
+    for i in 0..p.scripts.len() {
+        if before >= MOST_STEPS || p.scripts[i].skipped {
+            out.push(Finding {
+                code: "SC1072",
+                severity: .Error,
+                message: "The scripts before this one take too long to check, so Pagurus doesn't check it.",
+                line: p.scripts[i].line,
+            })
+            continue
+        }
+        let done = if checked[i] is .Some(c) { c.clone() } else { p.check(i) }
+        before += p.scripts[i].steps + done.steps
+        if move done.found is .Some(finding) { out.push(finding) }
+    }
+    out
+}
