@@ -1,6 +1,6 @@
 Package {
     name: "probe"
-    version: "0.2.1"
+    version: "0.2.2"
     entry: "probe.main"
     caps: [.Stdio]
     deps: [Dep { name: "shell", source: .Git { url: "https://github.com/hemocyte/limulus.git", tag: "v0.4.1", path: "packages/shell" } }]

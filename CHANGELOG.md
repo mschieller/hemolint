@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.2](https://github.com/hemocyte/pagurus/compare/v0.2.1...v0.2.2) (2027-01-02)
+<!-- birgus: d5ff2dcb89ac96ba73649dd81094f8ff4374c623 -->
+
+### Bug Fixes
+
+* don't report DL3006 for a stage named with a variable in a variable, and fix other rare differences from hadolint ([#35](https://github.com/hemocyte/pagurus/issues/35)) ([987fa6d](https://github.com/hemocyte/pagurus/commit/987fa6d58efc03185f3978a6064c5d685f5f02c1))
+* don't install a program that stops with an error when it starts ([#42](https://github.com/hemocyte/pagurus/issues/42)) ([473bd04](https://github.com/hemocyte/pagurus/commit/473bd048be31ef44496290f7620dc882f6ac5b80))
+
+### Performance Improvements
+
+* check shell scripts a fifth faster, by setting all variables in one line ([#33](https://github.com/hemocyte/pagurus/issues/33)) ([3713872](https://github.com/hemocyte/pagurus/commit/3713872db8ff4a3b28b89415c88c498577ab7d20))
+* read the scripts of a large Dockerfile on every processor ([#34](https://github.com/hemocyte/pagurus/issues/34)) ([b0c2091](https://github.com/hemocyte/pagurus/commit/b0c2091c39ef0ac2d45a8172bbc7671ba87f9e21))
+* use Limulus 0.4.1 ([#44](https://github.com/hemocyte/pagurus/issues/44)) ([d5ff2dc](https://github.com/hemocyte/pagurus/commit/d5ff2dcb89ac96ba73649dd81094f8ff4374c623))
+
 ## [0.2.1](https://github.com/hemocyte/pagurus/compare/v0.2.0...v0.2.1) (2027-01-01)
 <!-- birgus: 1cdfa4ab48b564f13afe56620e9ed9188263af40 -->
 

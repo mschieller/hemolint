@@ -1,7 +1,7 @@
 /// The `pagurus` program.
 namespace pagurus
 
-priv const VERSION: str = "0.2.1"
+priv const VERSION: str = "0.2.2"
 
 priv const UPDATE_HELP: str = "\nUpdate: pagurus update [--check]\n  Gets the newest version. With --check, only says whether there is one.\n"
 
