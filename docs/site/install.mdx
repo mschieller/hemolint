@@ -20,7 +20,7 @@ silicon and macOS 15 or newer. You need `curl`, `gzip`, `tar`, and
 The [script](https://hemocyte.github.io/pagurus/install.sh) has two options, which go after `sh -s --`:
 
 ```sh
-curl -fsSL https://hemocyte.github.io/pagurus/install.sh | sh -s -- --version 0.2.1 --to ~/bin
+curl -fsSL https://hemocyte.github.io/pagurus/install.sh | sh -s -- --version 0.2.2 --to ~/bin
 ```
 
 | Option | What it does |
@@ -52,7 +52,7 @@ A workflow of the repository builds each released program, and signs a statement
 the download with the one that you installed:
 
 ```sh
-version=0.2.1
+version=0.2.2
 platform=linux-x64 # or linux-arm64 or macos-arm64
 name=pagurus-$version-$platform
 gh release download "v$version" --repo hemocyte/pagurus --pattern "$name.tar.gz"

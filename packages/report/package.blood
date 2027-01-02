@@ -1,6 +1,6 @@
 Package {
     name: "report"
-    version: "0.2.1"
+    version: "0.2.2"
     caps: []
     deps: [
         Dep { name: "dockerfile", source: .Workspace },
