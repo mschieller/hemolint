@@ -44,41 +44,54 @@ priv fn is_root(user: str) -> bool {
     user == "root" || user == "0" || user.starts_with("root:") || user.starts_with("0:")
 }
 
+/// How much of a value matters, because `root:` is the longest text that `is_root` looks for.
+priv const ENOUGH: u64 = 5
+
 /// Replaces `$name` and `$${name}`. `$$$$` is a dollar. A name that isn't set stays,
-/// and so do forms like `$${name:-default}`.
+/// and so do forms like `$${name:-default}`. Gives only the start of the result.
 priv fn expand(env: Map<str, str>, text: str) -> str {
     let out = ""
-    let rest = text.clone()
-    while rest.find_sub_in(0, rest.len(), "$$") is .Some(at) {
-        out.push(rest[..at])
-        rest = rest[at + 1..].clone()
-        if rest.starts_with("$$") {
+    let at: u64 = 0
+    while out.len() < ENOUGH && text.find_sub_in(at, text.len(), "$$") is .Some(dollar) {
+        out.push(text[at..dollar])
+        at = dollar + 1
+        if text[at..].starts_with("$$") {
             out.push("$$")
-            rest = rest[1..].clone()
+            at += 1
             continue
         }
-        if rest.starts_with("{") && rest.find_sub_in(0, rest.len(), "}") is .Some(end) {
-            let name = rest[1..end]
+        if text[at..].starts_with("{") && text.find_sub_in(at, text.len(), "}") is .Some(end) {
+            let name = text[at + 1..end]
             if is_variable_name(name) && env.get_view(name) is .Some(value) {
                 out.push(value)
-                rest = rest[end + 1..].clone()
+                at = end + 1
                 continue
             }
         }
-        let end: u64 = 0
-        for c: u32 in rest.chars() {
+        let end = at
+        for c: u32 in text[at..].chars() {
             if !is_name_char(c) { break }
             end += 1
         }
-        let name = rest[..end]
+        let name = text[at..end]
         if is_variable_name(name) && env.get_view(name) is .Some(value) {
             out.push(value)
-            rest = rest[end..].clone()
+            at = end
         } else {
             out.push("$$")
         }
     }
-    out.push(rest)
+    if out.len() < ENOUGH { out.push(text[at..]) }
+    start_of(out)
+}
+
+/// The first characters, which are `ENOUGH` bytes or a little more.
+priv fn start_of(text: str) -> str {
+    let out = ""
+    for c: u32 in text.chars() {
+        if out.len() >= ENOUGH { break }
+        std.text.push_scalar(mut out, c)
+    }
     out
 }
 

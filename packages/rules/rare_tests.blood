@@ -20,3 +20,12 @@ test "a stage whose image has an empty name isn't built on what's before the fir
     check_count(Settings.default(), 1, "DL3045", "WORKDIR /x\nFROM a.b/\\\n:1\nCOPY a b")
     check_count(Settings.default(), 1, "DL3042", "ENV PIP_NO_CACHE_DIR=1\nFROM a.b/\\\n:1\nRUN pip install a")
 }
+
+test "DL3002: only the start of a long value counts" {
+    let doubled = "FROM a:1\nENV a=root\n${std.text.repeat("ENV a=$$a$$a\n", 40)}"
+    check_count(Settings.default(), 0, "DL3002", "${doubled}USER $$a")
+    check_count(Settings.default(), 1, "DL3002", "${doubled}ENV b=root:$$a\nUSER $$b")
+    check_count(Settings.default(), 1, "DL3002", "FROM a:1\nENV e= a=ro\nUSER $$e$${e}$${a}ot")
+    check_count(Settings.default(), 0, "DL3002", "FROM a:1\nENV a=root\nUSER $${a}é")
+    check_count(Settings.default(), 1, "DL3002", "FROM a:1\nUSER 0:0123456789")
+}
