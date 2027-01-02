@@ -43,7 +43,7 @@ priv fn found(settings: Settings, text: str, on_build: bool) -> Vec<Finding> nee
 /// What the rules find, with the `SC` ones.
 priv fn found_with_shell(text: str, on_build: bool) -> Vec<Finding> needs { std.test.Asserts } {
     let file = prepared(text, on_build)
-    finish(file, [file.check(i) for i in 0..file.scripts.len()], Settings {}).findings
+    finish(file, file.findings_within([.None for _ in 0..file.scripts.len()]), Settings {}).findings
 }
 
 priv fn check_count(settings: Settings, expected: u64, code: str, text: str) needs { std.test.Asserts } {

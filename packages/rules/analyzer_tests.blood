@@ -8,8 +8,7 @@ priv fn scripts_from(text: str) -> Vec<ShellScript> needs { std.test.Asserts } {
 
 /// The findings in the scripts of a Dockerfile, as line and code.
 priv fn found_in(text: str) -> Vec<str> needs { std.test.Asserts } {
-    let checked = [s.check() for s in scripts_from(text)]
-    ["${f.line} ${f.code}" for found in checked if found is .Some(f)]
+    ["${f.line} ${f.code}" for s in scripts_from(text) if s.check().found is .Some(f)]
 }
 
 test "a script has its shell, and variables before the text" {
@@ -19,7 +18,7 @@ test "a script has its shell, and variables before the text" {
 }
 
 test "a message that names a line counts one for each variable, as in hadolint" {
-    let found = scripts_from("FROM a\nENV b=1\nRUN case $$b in\\\n x*) c;;\\\n xy) d;; esac\n")[0].check()
+    let found = scripts_from("FROM a\nENV b=1\nRUN case $$b in\\\n x*) c;;\\\n xy) d;; esac\n")[0].check().found
     assert found is .Some(f) && f.message == "This pattern never matches because of a previous pattern on line 11."
 }
 
@@ -45,7 +44,7 @@ test "a finding has ShellCheck's message and severity" {
         ("[ a ==b ]", .Error, "You are missing a required space here."),
     ]
     for (text, severity, message) in severities {
-        let .Some(got) = scripts_from("FROM a\nRUN $text\n")[0].check() else {
+        let .Some(got) = scripts_from("FROM a\nRUN $text\n")[0].check().found else {
             std.test.assert_msg(false, text)
             continue
         }

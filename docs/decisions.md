@@ -37,6 +37,11 @@ hadolint, [known-differences.toml](known-differences.toml) has the details.
   that call each other too deeply or in too many ways, and when its checks have too much to compare. The shell
   parser reads those scripts without a problem, so the rules about commands still check them, and nothing is on
   standard error.
+- **The scripts of a Dockerfile have one limit together**, 3 million steps, as many as Limulus allows for checking
+  one. So the work doesn't grow with the number of long scripts. Each script after that gets an SC1072 that says
+  why. Those of `ONBUILD` come after the others. The limit counts for each file by itself, and what's reported
+  doesn't depend on the number of threads. A script that reaches the limit of Limulus on steps leaves none for those
+  after it. No real Dockerfile we have needs more than 3% of the steps.
 - **Output is always UTF-8.** hadolint follows the locale and fails on characters that it
   can't write.
 - **Without `HOME`**, Pagurus doesn't look for a config file in the home directory. hadolint

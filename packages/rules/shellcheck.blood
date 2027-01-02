@@ -85,6 +85,10 @@ pub struct RunScript {
     /// Its place in `Shells.commands`.
     command: u64
     variables: Reach
+    /// How many steps it took to read.
+    steps: u64
+    /// Whether it wasn't read, because of the scripts before it.
+    skipped: bool
 }
 
 /// How much there is to check, in bytes.
@@ -134,7 +138,7 @@ priv fn scripts_in(steps: Vec<Step>, mut shells: Shells) -> Vec<RunScript> {
                 }
                 // ShellCheck doesn't know the other languages.
                 if !shells.commands[command].known || has_unknown_shebang(text) { continue }
-                out.push(RunScript { line: s.line, text: text.clone(), command, variables: shells.scopes.reach() })
+                out.push(RunScript { line: s.line, text: text.clone(), command, variables: shells.scopes.reach(), steps: s.script.steps, skipped: s.script.skipped == Option<Skipped>.Some(.Earlier) })
             }
             _ => ()
         }
@@ -168,13 +172,21 @@ priv fn has_unknown_shebang(text: str) -> bool {
     true
 }
 
-/// What to report about a script. hadolint keeps one finding for each, the last.
-pub fn ShellScript.check(s: ShellScript) -> Option<Finding> {
+/// What came out of checking a script.
+@derive(Eq, Show)
+pub struct Checked {
+    /// What to report. hadolint keeps one finding for each script, the last.
+    pub found: Option<Finding>
+    /// How many steps of Limulus it took.
+    pub steps: u64
+}
+
+pub fn ShellScript.check(s: ShellScript) -> Checked {
     let options = limulus.Options { excluded: EXCLUDED.to_vec() }
-    let found = provide { limulus.ScriptFiles.Absent } { limulus.check("#!${s.shell}\n${s.text}", options) }
-    if found.is_empty() { return .None }
+    let limulus.Checked { found, steps } = provide { limulus.ScriptFiles.Absent } { limulus.check_counted("#!${s.shell}\n${s.text}", options) }
+    if found.is_empty() { return Checked { found: .None, steps } }
     let last = found[found.len() - 1]
-    .Some(Finding {
+    let finding = Finding {
         code: "SC${last.code}",
         severity: match last.severity {
             .Error => .Error
@@ -184,5 +196,6 @@ pub fn ShellScript.check(s: ShellScript) -> Option<Finding> {
         },
         message: last.message.clone(),
         line: s.line,
-    })
+    }
+    Checked { found: .Some(finding), steps }
 }

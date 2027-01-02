@@ -21,6 +21,9 @@ allows these differences:
 - A script whose functions call each other 700 levels deep, or in very many ways, such as 10 functions that each
   call all the others, also gets that SC1072 instead of the other `SC` findings. So does one with very much to
   compare, such as thousands of variables with similar names. The `DL` rules still check both.
+- When the scripts of one Dockerfile take too long together, each script after that gets an SC1072 that says so,
+  instead of its other `SC` findings. The Dockerfile that needs the most, out of those in the comparison, uses 3% of
+  the limit.
 - hadolint is a Haskell program and takes options such as `+RTS -s -RTS` for its runtime. Pagurus doesn't.
 - Without the variable `HOME`, Pagurus doesn't look for a config file in the home directory.
 - It refuses a config file with half of a surrogate pair, such as `"\ud83d"`, and goes on without it.

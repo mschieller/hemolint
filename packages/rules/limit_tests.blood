@@ -1,0 +1,64 @@
+namespace rules
+
+/// Three scripts with one finding each, and one in a language that isn't checked.
+priv const THREE: str = "FROM a:1\nRUN echo $$a\nRUN echo $$b\nSHELL [\"pwsh\", \"-c\"]\nRUN echo $$x\nSHELL [\"sh\", \"-c\"]\nRUN echo $$c"
+
+/// What's reported if checking the first script took so many steps that there are `before` ahead of the second
+/// one.
+priv fn codes_after(before: u64) -> Vec<(str, u64)> needs { std.test.Asserts } {
+    let file = prepared(THREE, false)
+    assert file.scripts.len() == 3
+    let first = Checked { found: .None, steps: before - file.scripts[0].steps }
+    [(f.code.clone(), f.line) for f in file.findings_within([.Some(first), .None, .None])]
+}
+
+test "a script is checked if those before it took less than the limit" {
+    assert codes_after(1000) == [("SC2086", 3), ("SC2086", 7)]
+    // The second one still gets its findings, and goes over the limit.
+    assert codes_after(MOST_STEPS - 1) == [("SC2086", 3), ("SC1072", 7)]
+    assert codes_after(MOST_STEPS) == [("SC1072", 3), ("SC1072", 7)]
+}
+
+test "what a thread checked too much isn't reported, and what it skipped too early is checked" {
+    let file = prepared(THREE, false)
+    let all = [Option<Checked>.Some(file.check(i)) for i in 0..3]
+    let none: Vec<Option<Checked>> = [.None, .None, .None]
+    assert file.findings_within(all) == file.findings_within(none)
+    all[0] = .Some(Checked { found: .None, steps: MOST_STEPS })
+    assert [f.code.clone() for f in file.findings_within(all)] == ["SC1072", "SC1072"]
+}
+
+test "threads stop when there are no steps left" {
+    let file = prepared(THREE, false)
+    let budget = Budget.new()
+    budget.take(MOST_STEPS - 1)
+    assert file.check_within(0, budget).is_some()
+    assert file.check_within(1, budget).is_none()
+    let run = dockerfile.Instruction.Run(dockerfile.Run { args: .Text("true") })
+    assert script_within(run, budget).is_none()
+    assert script_within(run, Budget.new()).is_some()
+}
+
+/// What a Dockerfile looks like to the rules if reading its first script took `before` steps.
+priv fn file_after(before: u64) -> Prepared needs { std.test.Asserts } {
+    let tree = tree_of("FROM a:1\nRUN true\nRUN sudo a $$b\nUSER a\nONBUILD RUN sudo a $$b", false)
+    let read: Vec<Option<Script>> = [.None for _ in 0..tree.len()]
+    read[1] = .Some(Script { steps: before })
+    let scripts = scripts_within(tree, move read)
+    prepare(move tree, move scripts)
+}
+
+/// Without the rules that look at more than the commands of one script.
+priv fn some_codes(findings: Vec<Finding>) -> Vec<(str, u64)> {
+    [(f.code.clone(), f.line) for f in findings if f.code == "DL3004" || f.code.starts_with("SC")]
+}
+
+test "a script isn't read either if reading those before it took too long" {
+    let under = finish(file_after(MOST_STEPS - 1), [], Settings {})
+    assert some_codes(under.findings) == [("DL3004", 3)]
+    assert [(u.line, u.why) for u in under.unread] == [(5, Skipped.Earlier)]
+    let file = file_after(MOST_STEPS)
+    let over = finish(file, file.findings_within([.None, .None, .None]), Settings {})
+    assert some_codes(over.findings) == [("SC1072", 3), ("SC1072", 5)]
+    assert [(u.line, u.why) for u in over.unread] == [(3, Skipped.Earlier), (5, Skipped.Earlier)]
+}
