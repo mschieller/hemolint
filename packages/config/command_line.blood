@@ -4,10 +4,10 @@ namespace config
 @derive(Eq, Show)
 pub struct CommandLine {
     pub version: bool = false
-    pub config_file: Option<str> = .None
-    pub files: Vec<str> = []
+    pub config_file: Option<report.Path> = .None
+    pub files: Vec<report.Path> = []
     pub file_path_in_report: Option<str> = .None
-    pub outputs: Vec<str> = []
+    pub outputs: Vec<report.Path> = []
     pub settings: Partial = Partial {}
 }
 
@@ -86,42 +86,43 @@ priv const FLAGS: [Flag; 19] = [
     },
 ]
 
-pub fn read_command_line(args: Vec<str>) -> Request {
-    if completion_request(args) is .Some(request) { return .Complete(request) }
+/// The arguments are paths, because any of them can be one.
+pub fn read_command_line(args: Vec<report.Path>) -> Request {
+    if completion_request([a.text.clone() for a in args]) is .Some(request) { return .Complete(request) }
     let line = CommandLine {}
     let used: Vec<str> = []
     let labels: Vec<rules.Label> = []
     let at: u64 = 0
     // The switches after the first in `-abc`.
-    let more = ""
-    while at < args.len() || !more.is_empty() {
-        let arg = std.mem.take(mut more)
-        if arg.is_empty() {
-            arg = args[at].clone()
-            at += 1
-        }
+    let more: Option<report.Path> = .None
+    while at < args.len() || more is .Some(_) {
+        let given = if more is .Some(rest) { rest.clone() } else { args[at].clone() }
+        if more is .None { at += 1 }
+        more = .None
+        let arg = given.text.clone()
         if arg == "--" {
             line.files.append_cloned(args.slice(at, args.len()))
             break
         }
         if !arg.starts_with("-") || arg == "-" {
-            line.files.push(arg)
+            line.files.push(given)
             continue
         }
         // `--name`, `--name=value`, `-n`, `-nvalue`, or `-nm` for `-n -m`.
         let long = arg.starts_with("--")
-        let inline: Option<str> = .None
+        // Where a value in the same argument starts.
+        let inline: Option<u64> = .None
         let name = ""
         if long {
             let parts = arg[2..].clone().splitn("=", 2)
             name = parts[0].clone()
-            if parts.len() == 2 { inline = .Some(parts[1].clone()) }
+            if parts.len() == 2 { inline = .Some(2 + name.len() + 1) }
         } else {
             for c: u32 in arg[1..].chars() {
                 name = std.text.from_scalar(c)
                 break
             }
-            if arg.len() > 1 + name.len() { inline = .Some(arg[1 + name.len()..].clone()) }
+            if arg.len() > 1 + name.len() { inline = .Some(1 + name.len()) }
         }
         let shown = if long { "--$name" } else { "-$name" }
         let found = FLAGS.find_index { f => if long { f.long == name } else { f.short == name } }
@@ -133,15 +134,18 @@ pub fn read_command_line(args: Vec<str>) -> Request {
         if used.contains(flag.long) && !flag.many { return .Refused(invalid) }
         used.push(flag.long.clone())
         if flag.value.is_empty() {
-            if inline is .Some(others) {
+            if inline is .Some(start) {
                 if long { return .Refused(invalid) }
-                more = "-$others"
+                let others: Vec<u8> = ['-']
+                others.push_bytes(given.raw.view_of()[start..])
+                more = .Some(report.Path.of_bytes(others))
             }
             if flag.long == "help" { return .Help }
             line.turn_on(flag.long)
             continue
         }
-        let value = (inline ?? "").clone()
+        // The flag is one of ours, so it takes as many bytes as its text.
+        let value = if inline is .Some(start) { report.Path.of_bytes(given.raw.view_of()[start..]) } else { report.Path.of("") }
         if inline is .None {
             if at == args.len() { return .Refused("The option `$shown` expects an argument.") }
             value = args[at].clone()
@@ -165,11 +169,12 @@ priv fn CommandLine.turn_on(mut line: CommandLine, flag: str) {
     }
 }
 
-priv fn CommandLine.set(mut line: CommandLine, flag: str, value: str, mut labels: Vec<rules.Label>) -> Result<(), str> {
+priv fn CommandLine.set(mut line: CommandLine, flag: str, path: report.Path, mut labels: Vec<rules.Label>) -> Result<(), str> {
+    let value = path.text.clone()
     match flag {
-        "config" => line.config_file = .Some(value.clone())
+        "config" => line.config_file = .Some(path.clone())
         "file-path-in-report" => line.file_path_in_report = .Some(value.clone())
-        "output" => line.outputs.push(value.clone())
+        "output" => line.outputs.push(path.clone())
         "error" => line.settings.error_rules.push(value.clone())
         "warning" => line.settings.warning_rules.push(value.clone())
         "info" => line.settings.info_rules.push(value.clone())

@@ -2,6 +2,6 @@ namespace pagurus
 
 test "every missing permission has the same message" {
     for kind in [std.sys.IoKind.Denied, std.sys.IoKind.NotPermitted] {
-        assert problem_with("a", std.sys.IoError { kind, path: "" }).message == "a: Permission denied"
+        assert problem_with(report.Path.of("a"), std.sys.IoError { kind, path: "" }).message == "a: Permission denied"
     }
 }

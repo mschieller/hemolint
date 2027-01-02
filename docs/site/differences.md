@@ -15,7 +15,8 @@ allows these differences:
 - `pagurus update` [gets the newest version](install.mdx#update-it), unless there's a file called `update`.
 - hadolint crashes on a few Dockerfiles, such as one with `WORKDIR a`, and on config files that aren't UTF-8.
   Pagurus goes on.
-- The output is UTF-8 in every locale. hadolint stops at a character that the locale doesn't have.
+- The output is UTF-8 in every locale. hadolint stops at a character that the locale doesn't have, and in a message
+  about syntax also at a file name that isn't UTF-8.
 - The rules about commands skip a script that's nested very deeply, about 250 command substitutions inside each
   other, and Pagurus says so. From about 310 there are no `SC` findings either, only an SC1072 that says why.
 - A script whose functions call each other 700 levels deep, or in very many ways, such as 10 functions that each

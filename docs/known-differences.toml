@@ -108,10 +108,26 @@ when.hadolint = { exit = "^1$", stderr = 'breakOn: empty input.*src/Hadolint/Rul
 [[difference]]
 id = "locale"
 title = "Output is UTF-8 in every locale"
-cause = "Haskell writes in the encoding of the locale and stops at a character that isn't in it. Pagurus always writes UTF-8."
+cause = """
+Haskell writes in the encoding of the locale and stops at a character that isn't in it. Pagurus always writes
+UTF-8. In a message about syntax, hadolint also stops at the name of a file that isn't UTF-8. Pagurus shows such a
+name as hadolint does in its other reports, with a `\uFFFD` for each byte."""
 evidence = "`printf 'FROM a\\nÜN x\\n' | LC_ALL=C hadolint -` ends with `<stdout>: commitBuffer: invalid argument (cannot encode character '\\220')` in the middle of the message."
 when.hadolint = { exit = "^1$", stderr = 'commitBuffer: invalid argument \(cannot encode character' }
 when.pagurus = { exit = "^1$", stderr = '^$' }
+
+[[difference]]
+id = "names-in-messages"
+title = "Messages on standard error show a file name that isn't UTF-8 in another way"
+cause = """
+When a file is missing, Haskell leaves out the bytes of its name that aren't UTF-8. About a mistake in a config file,
+hadolint prints the name as Haskell source, with a number for everything that isn't ASCII. Pagurus shows the name as in
+the reports, with a `\uFFFD` for each such byte. In a directory whose path isn't UTF-8, `--verbose` shows only the name
+of the config file there. The reports are the same."""
+evidence = "`hadolint $'no\\xe9'` says `no: withBinaryFile: does not exist`, and Pagurus `no\uFFFD: No such file or directory`."
+when.only = ["stderr"]
+when.args = '[\udc80-\udcff\ufffd]'
+when.pagurus = { stderr = "^(pagurus: [^\n]*\uFFFD[^\n]*: No such file or directory|Error parsing your config file in '[^\n]*\uFFFD)" }
 
 [[difference]]
 id = "runtime-options"

@@ -44,6 +44,8 @@ hadolint, [known-differences.toml](known-differences.toml) has the details.
   after it. No real Dockerfile we have needs more than 3% of the steps.
 - **Output is always UTF-8.** hadolint follows the locale and fails on characters that it
   can't write.
+- **Names of files that aren't UTF-8** are opened with the bytes they have. Reports show a `�` for each byte that
+  isn't UTF-8, like hadolint's, so two files can look the same there.
 - **Without `HOME`**, Pagurus doesn't look for a config file in the home directory. hadolint
   looks up the user in the system's database first.
 - **Options of the Haskell runtime**, `+RTS .. -RTS`, are arguments like any other.

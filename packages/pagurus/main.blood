@@ -30,8 +30,8 @@ priv fn start() -> u8
     fails { Stop }
 {
     // hadolint has no commands, so a Dockerfile with the name `update` wins.
-    if update.requested(std.os.args()) is .Some(request) && !config.is_file("update") { return update_to_newest(request)? }
-    match config.read_command_line(std.os.args()) {
+    if update.requested(std.os.args()) is .Some(request) && !config.is_file(std.path.OsPath.from_str("update")) { return update_to_newest(request)? }
+    match config.read_command_line([report.Path.of_bytes(a) for a in std.os.args_bytes()]) {
         .Help => {
             say("${config.help()}$UPDATE_HELP")?
             0
@@ -116,7 +116,7 @@ priv fn run(line: config.CommandLine) -> u8
     }
     for output in report.outputs(line.outputs, settings.formats) {
         let text = report.render(output.format, results.files, options)
-        if output.path == "-" {
+        if output.path.text == "-" {
             say(text)?
         } else {
             match try write_file(output.path, std.bytes.of_str(text)) {
@@ -133,10 +133,14 @@ priv fn file_settings(line: config.CommandLine) -> config.Partial
     needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
     fails { Stop }
 {
-    let path: Option<str> = if line.config_file is .Some(p) { .Some(p.clone()) } else { config.find_file() }
+    let path: Option<report.Path> = if line.config_file is .Some(p) { .Some(p.clone()) } else { config.find_file() }
     if line.settings.verbose is .Some(_) {
         std.sys.Stdio.eprintln(match path {
-            .Some(p) => config.shown("Configuration file used: $p")
+            .Some(p) => {
+                let message = std.bytes.of_str("Configuration file used: ")
+                message.push_bytes(p.raw.view_of())
+                config.shown_bytes(message)
+            }
             .None => config.shown("No configuration was specified. Using default configuration")
         })
     }
@@ -145,7 +149,7 @@ priv fn file_settings(line: config.CommandLine) -> config.Partial
             .Ok(partial) => partial
             .Err(message) => {
                 // Like hadolint, go on without it.
-                std.sys.Stdio.eprintln(config.about_bad_file(p, message))
+                std.sys.Stdio.eprintln(config.about_bad_file(p.text, message))
                 config.Partial {}
             }
         }
@@ -159,17 +163,17 @@ priv struct Content {
     error: Option<std.sys.IoError>
 }
 
-priv fn lint_all(paths: Vec<str>, settings: config.Config) -> Results
+priv fn lint_all(paths: Vec<report.Path>, settings: config.Config) -> Results
     needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks }
     fails { Stop }
 {
     // Read everything first, so that a wrong path fails before any work.
-    if [p.clone() for p in paths if p == "-"].len() > 1 { fail Stop { message: "standard input: can only be read once" } }
+    if [p.text.clone() for p in paths if p.text == "-"].len() > 1 { fail Stop { message: "standard input: can only be read once" } }
     let batch = if paths.len() < FILES_WORTH_THREADS { std.num.max(paths.len(), 1) } else { FILES_WORTH_THREADS / 4 }
     let contents = std.tasks.par_map_dynamic(paths.view_of(), batch, { path =>
         // Standard input comes after the files before it, which could be missing.
-        if path == "-" { return Content { bytes: [], error: .None } }
-        match move (try std.sys.Fs.read(path)) {
+        if path.text == "-" { return Content { bytes: [], error: .None } }
+        match move (try std.sys.Fs.read_os(path.raw)) {
             .Ok(bytes) => Content { bytes, error: .None }
             .Err(error) => Content { bytes: [], error: .Some(error) }
         }
@@ -177,18 +181,18 @@ priv fn lint_all(paths: Vec<str>, settings: config.Config) -> Results
     let sources: Vec<Source> = Vec.with_capacity(paths.len())
     for i in 0..paths.len() {
         let path = paths[i]
-        if path == "-" {
-            sources.push(Source { bytes: read_input()?, file: path.clone(), source: "/dev/stdin" })
+        if path.text == "-" {
+            sources.push(Source { bytes: read_input()?, file: path.text.clone(), source: "/dev/stdin" })
             continue
         }
         if contents[i].error is .Some(error) { fail problem_with(path, error) }
-        sources.push(Source { bytes: std.mem.take(mut contents[i].bytes), file: path.clone(), source: path.clone() })
+        sources.push(Source { bytes: std.mem.take(mut contents[i].bytes), file: path.text.clone(), source: path.text.clone() })
     }
     lint(sources, settings)
 }
 
-priv fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Stop } {
-    match try std.sys.Fs.read(path) {
+priv fn read_file(path: report.Path) -> Vec<u8> needs { std.sys.Fs } fails { Stop } {
+    match try std.sys.Fs.read_os(path.raw) {
         .Ok(bytes) => bytes
         .Err(error) => fail problem_with(path, error)
     }
@@ -197,28 +201,28 @@ priv fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Stop } {
 priv fn read_input() -> Vec<u8> needs { std.sys.Stdio } fails { Stop } {
     match try std.sys.Stdio.read_all_bytes(std.u64.MAX) {
         .Ok(bytes) => bytes.into_vec()
-        .Err(error) => fail problem_with("standard input", error)
+        .Err(error) => fail problem_with(report.Path.of("standard input"), error)
     }
 }
 
 /// Writes into the file that's there, if there is one.
 // Blood: `Fs.write` would put a new one in its place, which goes wrong for a link or for `/dev/stdout`.
-priv fn write_file(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let file = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Truncate, 0o666)?
+priv fn write_file(path: report.Path, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open_mode_os(path.raw, .Truncate, 0o666)?
     let written = try std.sys.Fs.write_all(file, bytes)
     std.sys.Fs.close(move file)?
     if written is .Err(error) { fail error }
 }
 
-priv fn problem_with(path: str, error: std.sys.IoError) -> Stop {
+priv fn problem_with(path: report.Path, error: std.sys.IoError) -> Stop {
     // Haskell has one name for both kinds of missing permission.
     let kind = if error.kind is .NotPermitted { std.sys.IoKind.Denied } else { error.kind }
-    Stop { message: "$path: ${kind.message()}" }
+    Stop { message: "${path.text}: ${kind.message()}" }
 }
 
 priv fn say(text: str) needs { std.sys.Stdio } fails { Stop } {
     match try std.sys.Stdio.write_out(std.bytes.of_str(text)) {
         .Ok(_) => ()
-        .Err(error) => fail problem_with("standard output", error)
+        .Err(error) => fail problem_with(report.Path.of("standard output"), error)
     }
 }

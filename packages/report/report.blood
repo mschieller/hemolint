@@ -95,17 +95,17 @@ pub fn error_text(error: dockerfile.ParseError) -> str {
 /// Where to write a report. The path `-` is standard output.
 @derive(Eq, Show)
 pub struct Output {
-    pub path: str
+    pub path: Path
     pub format: Format
 }
 
 /// Pairs the destinations with the formats, in order. Whichever list is shorter is
 /// filled up with standard output or the format for people.
-pub fn outputs(paths: Vec<str>, formats: Vec<Format>) -> Vec<Output> {
+pub fn outputs(paths: Vec<Path>, formats: Vec<Format>) -> Vec<Output> {
     let out: Vec<Output> = []
     for i in 0..std.num.max(std.num.max(paths.len(), formats.len()), 1) {
         let output = Output {
-            path: if i < paths.len() { paths[i].clone() } else { "-" },
+            path: if i < paths.len() { paths[i].clone() } else { Path.of("-") },
             format: if i < formats.len() { formats[i] } else { .Tty },
         }
         if !out.contains(output) { out.push(output) }

@@ -14,19 +14,19 @@ test "Commandline: parse version flag parse --version" {
 }
 
 test "Commandline: parse config file option parse -c hadolint.yaml" {
-    check_command_line(["-c", "hadolint.yaml"], CommandLine { config_file: .Some("hadolint.yaml") })
+    check_command_line(["-c", "hadolint.yaml"], CommandLine { config_file: .Some(report.Path.of("hadolint.yaml")) })
 }
 
 test "Commandline: parse config file option parse --config hadolint.yaml" {
-    check_command_line(["--config", "hadolint.yaml"], CommandLine { config_file: .Some("hadolint.yaml") })
+    check_command_line(["--config", "hadolint.yaml"], CommandLine { config_file: .Some(report.Path.of("hadolint.yaml")) })
 }
 
 test "Commandline: parse file arguments parse `Dockerfile`" {
-    check_command_line(["Dockerfile"], CommandLine { files: ["Dockerfile"] })
+    check_command_line(["Dockerfile"], CommandLine { files: [report.Path.of("Dockerfile")] })
 }
 
 test "Commandline: parse file arguments parse `Dockerfile1 Dockerfile2`" {
-    check_command_line(["Dockerfile1", "Dockerfile2"], CommandLine { files: ["Dockerfile1", "Dockerfile2"] })
+    check_command_line(["Dockerfile1", "Dockerfile2"], CommandLine { files: [report.Path.of("Dockerfile1"), report.Path.of("Dockerfile2")] })
 }
 
 test "Commandline: parse file arguments parse --file-path-in-report foobar/Dockerfile" {
@@ -34,15 +34,15 @@ test "Commandline: parse file arguments parse --file-path-in-report foobar/Docke
 }
 
 test "Commandline: parse file arguments parse single output destination - short form" {
-    check_command_line(["-o", "report.log"], CommandLine { outputs: ["report.log"] })
+    check_command_line(["-o", "report.log"], CommandLine { outputs: [report.Path.of("report.log")] })
 }
 
 test "Commandline: parse file arguments parse single output destination - long form" {
-    check_command_line(["--output", "report.log"], CommandLine { outputs: ["report.log"] })
+    check_command_line(["--output", "report.log"], CommandLine { outputs: [report.Path.of("report.log")] })
 }
 
 test "Commandline: parse file arguments parse multiple output destinations" {
-    check_command_line(["--output", "report.log", "-o", "other-report.log"], CommandLine { outputs: ["report.log", "other-report.log"] })
+    check_command_line(["--output", "report.log", "-o", "other-report.log"], CommandLine { outputs: [report.Path.of("report.log"), report.Path.of("other-report.log")] })
 }
 
 test "Commandline: parse general configuration parse --no-fail" {

@@ -181,10 +181,18 @@ pub fn Config.describe(c: Config) -> str {
 }
 
 /// A text in quotes, the way Haskell shows it.
-pub fn shown(text: str) -> str {
+pub fn shown(text: str) -> str { shown_bytes(std.bytes.of_str(text)) }
+
+/// The same for text that may not be UTF-8. Haskell has a number of its own for each byte that isn't.
+pub fn shown_bytes(bytes: [u8]) -> str {
     let out = "\""
     let after_number = false
-    for c: u32 in text.chars() {
+    let at: u64 = 0
+    while at < bytes.len() {
+        let character = report.character_at(bytes, at) ?? ""
+        let c: u32 = 0xdc00 + bytes[at].to_u64().to_u32()
+        for own: u32 in character.chars() { c = own }
+        at += std.num.max(character.len(), 1)
         // `\&` ends a number that a digit follows.
         if after_number && c >= '0' && c <= '9' { out.push("\\&") }
         after_number = false
@@ -206,7 +214,10 @@ pub fn shown(text: str) -> str {
     out
 }
 
-test "text is shown like in Haskell" { assert shown("a\"\\\né1b") == "\"a\\\"\\\\\\n\\233\\&1b\"" }
+test "text is shown like in Haskell" { 
+    assert shown("a\"\\\né1b") == "\"a\\\"\\\\\\n\\233\\&1b\""
+    assert shown_bytes([97, 0xe9, 49]) == "\"a\\56553\\&1\""
+}
 
 priv fn yes_no(on: bool) -> str { if on { "True" } else { "False" } }
 
